@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>Speed Tic-Tac-Toe</title>
+<style>
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    background:linear-gradient(#0a0a0a,#111);
+    color:#fff;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    min-height:100vh;
+  }
+  .container{ width:100%; max-width:420px; padding:16px; }
+  .card{
+    background:rgba(20,20,20,0.9);
+    border:1px solid #2a2a2a;
+    border-radius:18px;
+    padding:16px;
+    box-shadow:0 10px 30px rgba(0,0,0,0.35);
+  }
+  .header{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+    margin-bottom:10px;
+  }
+  .title{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-weight:800;
+    font-size:18px;
+  }
+  .sub{ font-size:13px; opacity:0.7; }
+  #status{ font-size:20px; font-weight:900; margin:8px 0 2px; }
+  .meta{ font-size:12px; opacity:0.72; }
+  .board{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:8px;
+    margin-top:14px;
+  }
+  .cell{
+    aspect-ratio:1/1;
+    background:rgba(0,0,0,0.25);
+    border:1px solid #2a2a2a;
+    border-radius:16px;
+    font-size:44px;
+    font-weight:900;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    user-select:none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .cell:active{ filter:brightness(1.12); transform:scale(0.99); }
+  .win{
+    border-color:#fff !important;
+    background:#1f1f1f !important;
+  }
+  .controls{
+    display:flex;
+    gap:10px;
+    margin-top:12px;
+  }
+  button{
+    flex:1;
+    padding:12px 12px;
+    border-radius:14px;
+    border:1px solid #2a2a2a;
+    background:#111;
+    color:#fff;
+    font-weight:800;
+    font-size:14px;
+  }
+  button:active{ filter:brightness(1.15); }
+  .note{ margin-top:10px; font-size:12px; opacity:0.7; line-height:1.35; }
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="header">
+        <div class="title">⚡ Speed Tic-Tac-Toe</div>
+        <div class="sub">Total time wins</div>
+      </div>
+
+      <div id="status">X to move</div>
+      <div class="meta">
+        Total decision time — X: <b><span id="xTime">0.0</span></b>s •
+        O: <b><span id="oTime">0.0</span></b>s
+      </div>
+
+      <div class="board" id="board"></div>
+
+      <div class="controls">
+        <button onclick="resetGame()">Reset</button>
+      </div>
+
+      <div class="note">
+        Rules: No per-move limit. Timer starts automatically for <b>O</b> right after X places the first move.
+        If the board ends in a draw, the player with the <b>lower</b> total decision time wins (faster wins).
+      </div>
+    </div>
+  </div>
+
+<script>
+  let board = Array(9).fill(null);
+  let turn = "X";
+  let running = false;
+  let started = false; // starts when X makes first move -> O's turn
+  let lastTime = null;
+
+  let totalTime = { X: 0, O: 0 };
+
+  const statusEl = document.getElementById("status");
+  const xTimeEl = document.getElementById("xTime");
+  const oTimeEl = document.getElementById("oTime");
+  const boardEl = document.getElementById("board");
+
+  const lines = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+
+  function drawBoard(winLine) {
+    boardEl.innerHTML = "";
+    board.forEach((val, i) => {
+      const cell = document.createElement("div");
+      cell.className = "cell" + (winLine && winLine.includes(i) ? " win" : "");
+      cell.textContent = val || "";
+      cell.onclick = () => play(i);
+      boardEl.appendChild(cell);
+    });
+  }
+
+  function getWin() {
+    for (const [a,b,c] of lines) {
+      if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+        return { winner: board[a], line: [a,b,c] };
+      }
+    }
+    if (board.every(Boolean)) return { winner: "DRAW", line: null };
+    return { winner: null, line: null };
+  }
+
+  function updateTimesUI() {
+    xTimeEl.textContent = (totalTime.X / 1000).toFixed(1);
+    oTimeEl.textContent = (totalTime.O / 1000).toFixed(1);
+  }
+
+  function ensureLoopRunning() {
+    if (running) return;
+    running = true;
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function loop(now) {
+    if (!running) return;
+
+    const dt = now - lastTime;
+    lastTime = now;
+
+    const win = getWin();
+    if (win.winner) {
+      running = false;
+      drawBoard(win.line);
+
+      if (win.winner === "DRAW") {
+        const x = totalTime.X, o = totalTime.O;
+        if (Math.abs(x - o) < 50) {
+          statusEl.textContent = "Draw (time tie)";
+        } else {
+          const faster = x < o ? "X" : "O";
+          const slower = x < o ? "O" : "X";
+          statusEl.textContent = `Draw → ${faster} wins (${slower} slower)`;
+        }
+      } else {
+        statusEl.textContent = `${win.winner} wins`;
+      }
+      return;
+    }
+
+    if (started) {
+      totalTime[turn] += dt;
+      updateTimesUI();
+    }
+
+    statusEl.textContent = `${turn} to move`;
+    requestAnimationFrame(loop);
+  }
+
+  function play(i) {
+    const win = getWin();
+    if (win.winner) return;
+    if (board[i]) return;
+
+    board[i] = turn;
+
+    // First move: X plays with no timer; immediately start timing O.
+    if (!started && turn === "X") {
+      started = true;
+      turn = "O";
+      drawBoard(null);
+      ensureLoopRunning();
+      return;
+    }
+
+    turn = (turn === "X") ? "O" : "X";
+    drawBoard(null);
+    ensureLoopRunning();
+  }
+
+  function resetGame() {
+    board = Array(9).fill(null);
+    turn = "X";
+    started = false;
+    running = false;
+    lastTime = null;
+    totalTime = { X: 0, O: 0 };
+    statusEl.textContent = "X to move";
+    updateTimesUI();
+    drawBoard(null);
+  }
+
+  // PWA: register service worker (served over https)
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    });
+  }
+
+  updateTimesUI();
+  drawBoard(null);
+</script>
+</body>
+</html>
